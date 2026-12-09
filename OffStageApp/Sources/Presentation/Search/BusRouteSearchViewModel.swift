@@ -1,19 +1,22 @@
 import BusAPI
 import CoreLocation
 import Foundation
+import Observation
 
 @MainActor
-final class BusRouteSearchViewModel: ObservableObject {
-    @Published var busRoutes: [BusRouteWithArrival] = []
-    @Published var isLoading = false
-    @Published var errorMessage: String?
-    @Published var isFiltered = false
-    @Published var recognizedText: String
+@Observable
+final class BusRouteSearchViewModel {
+    var busRoutes: [BusRouteWithArrival] = []
+    var isLoading = false
+    var errorMessage: String?
+    var isFiltered = false
+    var recognizedText: String
 
     private let busRepository = MainBusRepository()
     let busStop: BusStop
 
-    private var refreshTask: Task<Void, Never>?
+    /// Cancelled from deinit, so it lives outside main-actor observation.
+    @ObservationIgnored private nonisolated(unsafe) var refreshTask: Task<Void, Never>?
     private(set) var allBusRoutes: [BusRouteWithArrival] = []
 
     var allBusRoutesLoaded: Bool {
@@ -49,7 +52,9 @@ final class BusRouteSearchViewModel: ObservableObject {
                     break
                 }
 
-                if Task.isCancelled { break }
+                if Task.isCancelled {
+                    break
+                }
 
                 await fetchBusRoutes()
             }
@@ -65,10 +70,11 @@ final class BusRouteSearchViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            let cityCodeString = try await detectCityCode(from: CLLocationCoordinate2D(
-                latitude: busStop.latitude,
-                longitude: busStop.longitude
-            ))
+            let cityCodeString = try await BusCityRouting.code(
+                for: busStop,
+                repository: busRepository,
+                locationProvider: LocationManager.shared
+            )
 
             let routes = try await busRepository.fetchRoutesPassingThroughStop(
                 cityCode: cityCodeString,
@@ -89,7 +95,7 @@ final class BusRouteSearchViewModel: ObservableObject {
             filterBusRoutes()
         } catch {
             print("Error fetching bus routes: \(error)")
-            errorMessage = error.localizedDescription
+            errorMessage = error.busLoadMessage
             allBusRoutes = []
             busRoutes = []
         }
@@ -105,14 +111,5 @@ final class BusRouteSearchViewModel: ObservableObject {
             }
             isFiltered = true
         }
-    }
-
-    private func detectCityCode(from gps: CLLocationCoordinate2D) async throws -> String {
-        let locationProvider = LocationManager.shared
-        guard let placemark = try await locationProvider.fetchPlacemark(from: gps) else {
-            throw BusAPIError.unknown("Failed to fetch placemark for city code detection.")
-        }
-        let detectedCityCode = CityCodeConverter.findCode(from: placemark) ?? "31020"
-        return detectedCityCode
     }
 }

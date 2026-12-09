@@ -14,9 +14,9 @@ enum FilterState: Equatable {
 }
 
 struct BusRouteSearchView: View {
-    @StateObject private var viewModel: BusRouteSearchViewModel
+    @State private var viewModel: BusRouteSearchViewModel
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var router: Router<AppRoute>
+    @Environment(Router<AppRoute>.self) var router
     @State private var isSheetPresented = false
 
     private var currentState: LoadingState {
@@ -35,7 +35,7 @@ struct BusRouteSearchView: View {
     }
 
     init(busStop: BusStop, recognizedText: String) {
-        _viewModel = StateObject(wrappedValue: BusRouteSearchViewModel(
+        _viewModel = State(initialValue: BusRouteSearchViewModel(
             busStop: busStop,
             recognizedText: recognizedText
         ))
@@ -129,7 +129,6 @@ struct BusRouteSearchView: View {
         .padding(.bottom, 18)
     }
 
-    @ViewBuilder
     private func loadingContent() -> some View {
         VStack {
             ProgressView()
@@ -145,7 +144,6 @@ struct BusRouteSearchView: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
     private func busRouteListContent(routes: [BusRouteWithArrival], filterState: FilterState) -> some View {
         VStack {
             Rectangle()
@@ -216,7 +214,6 @@ struct BusRouteSearchView: View {
         .padding(.bottom, 40)
     }
 
-    @ViewBuilder
     private func titleText(for filterState: FilterState) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             switch filterState {
@@ -269,7 +266,6 @@ struct BusRouteSearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
     private func busRouteRow(routeWithArrival: BusRouteWithArrival) -> some View {
         Button(action: {
             print("Selected bus route: \(routeWithArrival.route.routeNumber)")
@@ -347,7 +343,6 @@ struct BusRouteSearchView: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
     private func emptyContent() -> some View {
         VStack {
             Image(systemName: "bus")

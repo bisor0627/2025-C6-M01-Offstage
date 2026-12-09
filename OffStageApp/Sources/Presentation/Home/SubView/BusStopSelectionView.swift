@@ -14,7 +14,7 @@ struct BusStopSelectionView: View {
     let onRefresh: (() -> Void)?
 
     /// ViewModel - 근처 정류장 데이터를 관리
-    @StateObject private var viewModel = BusStopSelectionViewModel()
+    @State private var viewModel = BusStopSelectionViewModel()
 
     /// Sheet를 닫기 위한 Environment 변수
     @Environment(\.dismiss) private var dismiss
@@ -252,7 +252,7 @@ struct BusStopSelectionView: View {
         }
     }
 
-    // 거리 포맷 함수 추가
+    /// 거리 포맷 함수 추가
     private func formatDistance(_ meters: Double) -> String {
         if meters < 1000 {
             return "\(Int(meters))m"

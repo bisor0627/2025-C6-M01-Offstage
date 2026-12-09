@@ -1,17 +1,25 @@
 import BusAPI
 import Combine
 import Foundation
+import Observation
 
-class QuickCameraViewModel: ObservableObject {
+@MainActor
+@Observable
+class QuickCameraViewModel {
     // MARK: - Properties
 
     let busNumberToDetect: String
 
     /// VC에서 감지된 raw 감지된 status값
-    @Published var busDetectedState: BusDetectStatus = .unDetected
+    var busDetectedState: BusDetectStatus = .unDetected {
+        didSet { busDetectedStateSubject.send(busDetectedState) }
+    }
+
+    /// busDetectedState for the Combine pipeline below; @Observable has no $ publisher.
+    @ObservationIgnored private let busDetectedStateSubject = CurrentValueSubject<BusDetectStatus, Never>(.unDetected)
 
     /// UI에 보여줄 버스감지 상태
-    @Published var stateToPresent: BusDetectStatus = .unDetected
+    var stateToPresent: BusDetectStatus = .unDetected
 
     /// 내 버스가 감지된 시간
     private var lastMineDetectedTime: Date?
@@ -19,9 +27,11 @@ class QuickCameraViewModel: ObservableObject {
     private var hapticManager = HapticManager.shared
     private var ttsManager: TTSManager = .init()
     private var tiltDataCollector: TiltDataCollector
-    var tiltManager: TiltManager
+    /// Same instance for the view model's life (TiltManager is observed itself); used from deinit.
+    @ObservationIgnored nonisolated(unsafe) var tiltManager: TiltManager
     private var cancellables = Set<AnyCancellable>()
-    private var detectingHapticTimer: Timer?
+    /// Invalidated from deinit, so it lives outside main-actor observation.
+    @ObservationIgnored private nonisolated(unsafe) var detectingHapticTimer: Timer?
     private var shouldPlayDetectingHaptic: Bool = true
 
     // MARK: - init
@@ -30,8 +40,9 @@ class QuickCameraViewModel: ObservableObject {
         // busRoute.routeNumber에서 괄호 내용 제거
         busNumberToDetect = routeNo.removeParenthesesContent()
 
-        tiltDataCollector = TiltDataCollector()
-        tiltManager = TiltManager(dataCollector: tiltDataCollector)
+        let collector = TiltDataCollector()
+        tiltDataCollector = collector
+        tiltManager = TiltManager(dataCollector: collector)
 
         // combine 등록
         observeBusDetectStatus()
@@ -46,7 +57,7 @@ class QuickCameraViewModel: ObservableObject {
     }
 
     deinit {
-        stopDetectingFeedback()
+        detectingHapticTimer?.invalidate()
         tiltManager.disableHapticFeedback()
     }
 }
@@ -55,7 +66,7 @@ class QuickCameraViewModel: ObservableObject {
 
 extension QuickCameraViewModel {
     private func observeBusDetectStatus() {
-        $busDetectedState
+        busDetectedStateSubject
             .sink { [weak self] status in
                 switch status {
                 case let .mineDetected(routeNo):
@@ -105,8 +116,10 @@ extension QuickCameraViewModel {
 
     private func startDetectingFeedback() {
         detectingHapticTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true, block: { [weak self] _ in
-            guard let self, shouldPlayDetectingHaptic else { return }
-            hapticManager.playHapticsFile(named: "Waiting")
+            MainActor.assumeIsolated {
+                guard let self, self.shouldPlayDetectingHaptic else { return }
+                self.hapticManager.playHapticsFile(named: "Waiting")
+            }
         })
     }
 
@@ -120,7 +133,7 @@ extension QuickCameraViewModel {
 
 extension QuickCameraViewModel {
     private func observeTiltStateChanges() {
-        tiltManager.$publishedTiltState
+        tiltManager.tiltStatePublisher
             .removeDuplicates()
             .sink { [weak self] tiltState in
                 self?.handleTiltStateChange(tiltState)

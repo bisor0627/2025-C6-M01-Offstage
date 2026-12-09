@@ -1,6 +1,6 @@
 import Foundation
 
-public struct BusAPIHeader: Decodable {
+public struct BusAPIHeader: Decodable, Sendable {
     public let resultCode: String
     public let resultMessage: String
 
@@ -19,7 +19,7 @@ public struct BusAPIEnvelope<Item: Decodable>: Decodable {
     public let items: [Item]
     public let pagination: Pagination?
 
-    public struct Pagination: Decodable {
+    public struct Pagination: Decodable, Sendable {
         public let numOfRows: Int?
         public let pageNo: Int?
         public let totalCount: Int?
@@ -120,7 +120,7 @@ private struct Discardable: Decodable {
             return
         }
 
-        if var container = try? decoder.container(keyedBy: AnyCodingKey.self) {
+        if let container = try? decoder.container(keyedBy: AnyCodingKey.self) {
             for key in container.allKeys {
                 _ = try? container.decode(Discardable.self, forKey: key)
             }
@@ -133,7 +133,9 @@ private struct Discardable: Decodable {
 
 private struct AnyCodingKey: CodingKey {
     var stringValue: String
-    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+    }
 
     var intValue: Int?
     init?(intValue: Int) {
@@ -146,3 +148,5 @@ private struct AnyCodingKey: CodingKey {
         intValue = key.intValue
     }
 }
+
+extension BusAPIEnvelope: Sendable where Item: Sendable {}

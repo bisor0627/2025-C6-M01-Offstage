@@ -2,7 +2,7 @@ import BusAPI
 import CoreLocation
 import Foundation
 
-// 도착 정보 조회 시 발생할 수 있는 결과들을 나타내는 열거형입니다.
+/// 도착 정보 조회 시 발생할 수 있는 결과들을 나타내는 열거형입니다.
 enum BusArrivalUpdate {
     case arrival(BusArrival)
     case location(BusLocation)
@@ -10,7 +10,9 @@ enum BusArrivalUpdate {
     case empty
 }
 
-// Operations 계층 패턴에 따라 버스 도착 정보 조회 및 모니터링을 위한 비즈니스 로직을 캡슐화한 클래스입니다.
+/// Operations 계층 패턴에 따라 버스 도착 정보 조회 및 모니터링을 위한 비즈니스 로직을 캡슐화한 클래스입니다.
+/// Main-actor bound like its callers (view models); network work runs inside the Sendable repositories.
+@MainActor
 final class BusArrivalOperations {
     private let busRepository: BusRepository
     private let locationProvider: LocationProviding
@@ -23,12 +25,12 @@ final class BusArrivalOperations {
         self.locationProvider = locationProvider
     }
 
-    // 초기 데이터를 제공하고, 도착 예정 시간에 따라 동적으로 조정되는 간격으로 주기적 업데이트를 제공하는 스트림을 생성합니다.
+    /// 초기 데이터를 제공하고, 도착 예정 시간에 따라 동적으로 조정되는 간격으로 주기적 업데이트를 제공하는 스트림을 생성합니다.
     func monitorArrivals(busStop: BusStop, busRoute: BusRoute) -> AsyncStream<BusArrivalUpdate> {
         AsyncStream { continuation in
-            var lastArrivalTime: Int? = nil
-
             let task = Task {
+                var lastArrivalTime: Int? = nil
+
                 // 조회를 수행하고 결과를 전달하는 헬퍼 함수입니다.
                 func fetchAndYield() async {
                     do {
@@ -68,7 +70,9 @@ final class BusArrivalOperations {
                         break
                     }
 
-                    if Task.isCancelled { break }
+                    if Task.isCancelled {
+                        break
+                    }
 
                     await fetchAndYield()
                 }
@@ -83,10 +87,11 @@ final class BusArrivalOperations {
 
     /// BusVisionArrivalAlertManager에서 사용할 수 있도록 public 메서드 제공
     func fetchArrivalsOnly(busStop: BusStop, busRoute: BusRoute) async throws -> [BusArrival] {
-        let cityCode = try await detectCityCode(from: CLLocationCoordinate2D(
-            latitude: busStop.latitude,
-            longitude: busStop.longitude
-        ))
+        let cityCode = try await BusCityRouting.code(
+            for: busStop,
+            repository: busRepository,
+            locationProvider: locationProvider
+        )
         return try await busRepository.fetchRouteArrivals(
             cityCode: cityCode,
             nodeId: busStop.nodeId,
@@ -95,21 +100,15 @@ final class BusArrivalOperations {
     }
 
     private func fetchLocations(busStop: BusStop, busRoute: BusRoute) async throws -> [BusLocation] {
-        let cityCode = try await detectCityCode(from: CLLocationCoordinate2D(
-            latitude: busStop.latitude,
-            longitude: busStop.longitude
-        ))
+        let cityCode = try await BusCityRouting.code(
+            for: busStop,
+            repository: busRepository,
+            locationProvider: locationProvider
+        )
         return try await busRepository.fetchRouteLocations(
             cityCode: cityCode,
             routeId: busRoute.routeId,
             page: nil
         )
-    }
-
-    private func detectCityCode(from gps: CLLocationCoordinate2D) async throws -> String {
-        guard let placemark = try await locationProvider.fetchPlacemark(from: gps) else {
-            throw BusAPIError.unknown("Failed to fetch placemark for city code detection.")
-        }
-        return CityCodeConverter.findCode(from: placemark) ?? "31020" // Default to Seongnam
     }
 }

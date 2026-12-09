@@ -1,17 +1,18 @@
 // Modules/BusAPI/Sources/Network/SeoulBusAPITarget.swift
 import Foundation
-import Moya
 
-//
-public enum SeoulBusAPITarget {
+///
+public enum SeoulBusAPITarget: Sendable {
     /// 1. 정류소 이름 검색 (getStationByName)
     case getStationByName(name: String)
     /// 2. 정류소 좌표 검색 (getStationByPos) - TM 좌표
     case getStationByPos(tmX: Double, tmY: Double)
     /// 3. 정류소 상세 (도착 정보) (getStationByUid)
     case getStationArrivals(arsId: String) // arsId = 정류소 번호 (nodeNo)
-    /// 4. 노선 정보 (방향) (getBusRouteList)
+    /// 4. 노선 기본 정보 (getRouteInfo) - busRouteId로 조회
     case getRouteInfo(routeId: String)
+    /// 4-1. 노선 번호 검색 (getBusRouteList) - strSrch로 조회. busRouteId는 무시되고 전체 노선이 옵니다.
+    case searchRoutes(routeNumber: String)
     /// 5. 정류소 경유 노선 목록 (getRouteByStation)
     case getRouteByStation(arsId: String)
     /// 6. 노선별 경유 정류소 목록 (getStaionByRoute)
@@ -22,15 +23,19 @@ public enum SeoulBusAPITarget {
     case getBusPosByRtid(busRouteId: String)
 }
 
-extension SeoulBusAPITarget: TargetType {
-    public var baseURL: URL { URL(string: "http://ws.bus.go.kr/api/rest")! }
+extension SeoulBusAPITarget: RelayRequest {
+    /// 서울 버스 API through the relay, which adds the service key and calls it over http.
+    public var baseURL: URL {
+        BusRelay.baseURL.appendingPathComponent("v1/seoul")
+    }
 
     public var path: String {
         switch self {
         case .getStationByName: "/stationinfo/getStationByName"
         case .getStationByPos: "/stationinfo/getStationByPos"
         case .getStationArrivals: "/stationinfo/getStationByUid"
-        case .getRouteInfo: "/busRouteInfo/getBusRouteList"
+        case .getRouteInfo: "/busRouteInfo/getRouteInfo"
+        case .searchRoutes: "/busRouteInfo/getBusRouteList"
         case .getRouteByStation: "/stationinfo/getRouteByStation"
         case .getStaionByRoute: "/busRouteInfo/getStaionByRoute"
         case .getArrInfoByRoute: "/arrive/getArrInfoByRoute"
@@ -38,12 +43,9 @@ extension SeoulBusAPITarget: TargetType {
         }
     }
 
-    public var method: Moya.Method { .get }
-
-    public var task: Task {
-        // 1. serviceKey와 resultType=json은 공통 파라미터입니다.
-        var params: [String: Any] = [
-            "serviceKey": BusAPIKey.seoul, // Phase 1에서 추가한 키 로더 사용
+    public var queryItems: [URLQueryItem] {
+        // 1. resultType=json은 공통 파라미터입니다. serviceKey는 relay가 붙입니다.
+        var params: [String: (any Sendable)?] = [
             "resultType": "json",
         ]
 
@@ -59,7 +61,9 @@ extension SeoulBusAPITarget: TargetType {
         case let .getStationArrivals(arsId):
             params["arsId"] = arsId //
         case let .getRouteInfo(routeId):
-            params["busRouteId"] = routeId //
+            params["busRouteId"] = routeId
+        case let .searchRoutes(routeNumber):
+            params["strSrch"] = routeNumber
         case let .getRouteByStation(arsId):
             params["arsId"] = arsId
         case let .getStaionByRoute(busRouteId):
@@ -72,9 +76,6 @@ extension SeoulBusAPITarget: TargetType {
             params["busRouteId"] = busRouteId
         }
 
-        return .requestParameters(parameters: params, encoding: URLEncoding.queryString)
+        return makeQueryItems(params)
     }
-
-    public var headers: [String: String]? { nil }
-    public var sampleData: Data { Data() }
 }

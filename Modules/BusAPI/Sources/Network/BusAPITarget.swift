@@ -1,50 +1,28 @@
 import Foundation
-import Moya
 
-public struct BusAPITarget: TargetType {
+public struct BusAPITarget: RelayRequest {
     public let endpoint: Endpoint
-    let serviceKey: String
 
-    public static func make(
-        _ endpoint: Endpoint,
-        keyProvider: (BusAPIService) throws -> String = { try BusAPIKey.value(for: $0) }
-    ) throws -> BusAPITarget {
-        let key = try keyProvider(endpoint.service)
-        return BusAPITarget(endpoint: endpoint, serviceKey: key)
-    }
-
-    private init(endpoint: Endpoint, serviceKey: String) {
+    public init(_ endpoint: Endpoint) {
         self.endpoint = endpoint
-        self.serviceKey = serviceKey
     }
 
+    /// TAGO through the relay, which adds the service key.
     public var baseURL: URL {
-        URL(string: "https://apis.data.go.kr/1613000")!
+        BusRelay.baseURL.appendingPathComponent("v1/tago")
     }
 
     public var path: String {
         endpoint.path
     }
 
-    public var method: Moya.Method {
-        .get
-    }
-
-    public var sampleData: Data { Data() }
-
-    public var task: Moya.Task {
-        var parameters = endpoint.parameters
-        parameters["_type"] = "json"
-        return .requestParameters(parameters: parameters, encoding: URLEncoding.queryString)
-    }
-
-    public var headers: [String: String]? {
-        ["Content-Type": "application/json"]
+    public var queryItems: [URLQueryItem] {
+        makeQueryItems(endpoint.parameters) + [URLQueryItem(name: "_type", value: "json")]
     }
 }
 
 public extension BusAPITarget {
-    enum Endpoint {
+    enum Endpoint: Sendable {
         case cityCodes(service: BusAPIService)
         case routeLocations(cityCode: String, routeId: String, page: Int? = nil, rows: Int? = nil)
         case stopSearch(cityCode: String, nodeName: String?, nodeNumber: String?)
@@ -105,11 +83,11 @@ public extension BusAPITarget {
             }
         }
 
-        var parameters: [String: Any] {
-            let sanitized: [String: Any?] = switch self {
+        var parameters: [String: (any Sendable)?] {
+            switch self {
             case .cityCodes:
                 [:]
-            case let .routeLocations(cityCode, routeId, page, rows):
+            case let .routeLocations(cityCode, routeId, page, _):
                 [
                     "cityCode": cityCode,
                     "routeId": routeId,
@@ -164,7 +142,6 @@ public extension BusAPITarget {
                     "routeId": routeId,
                 ]
             }
-            return sanitized.compactMapValues { $0 }
         }
     }
 }

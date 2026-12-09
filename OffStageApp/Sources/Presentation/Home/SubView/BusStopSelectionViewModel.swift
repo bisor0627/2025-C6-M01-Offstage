@@ -2,9 +2,11 @@ import BusAPI
 import Combine
 import CoreLocation
 import Foundation
+import Observation
 
 @MainActor
-final class BusStopSelectionViewModel: ObservableObject {
+@Observable
+final class BusStopSelectionViewModel {
     // MARK: - Data Model
 
     /// 정류장과 거리 정보를 함께 담는 구조체
@@ -12,19 +14,21 @@ final class BusStopSelectionViewModel: ObservableObject {
         let stop: BusStop
         let distance: Double // 미터 단위
 
-        var id: String { stop.nodeId }
+        var id: String {
+            stop.nodeId
+        }
     }
 
     // MARK: - Published Properties
 
     /// 근처 정류장 리스트 (거리 정보 포함)
-    @Published var nearbyStops: [StopWithDistance] = []
+    var nearbyStops: [StopWithDistance] = []
 
     /// 로딩 상태
-    @Published var isLoading = false
+    var isLoading = false
 
     /// 에러 메시지
-    @Published var errorMessage: String?
+    var errorMessage: String?
 
     // MARK: - Private Properties
 
@@ -38,14 +42,6 @@ final class BusStopSelectionViewModel: ObservableObject {
     }
 
     // MARK: - Private Methods
-
-    private func detectCityCode(from gps: CLLocationCoordinate2D) async throws -> String {
-        guard let placemark = try await locationProvider.fetchPlacemark(from: gps) else {
-            throw BusAPIError.unknown("Failed to fetch placemark for city code detection.")
-        }
-        let detectedCityCode = CityCodeConverter.findCode(from: placemark) ?? "31020"
-        return detectedCityCode
-    }
 
     /// 두 좌표 간의 거리를 계산 (미터 단위)
     private func calculateDistance(
@@ -81,17 +77,14 @@ final class BusStopSelectionViewModel: ObservableObject {
                     longitude: location.longitude
                 )
 
-                // 2. 도시 코드 감지
-                let cityCodeString = try await detectCityCode(from: coordinate)
-
-                // 3. 근처 정류장 가져오기
-                let stops = try await busRepository.fetchStopsNearby(
-                    latitude: coordinate.latitude,
-                    longitude: coordinate.longitude,
-                    cityCode: cityCodeString
+                // 2. 근처 정류장 가져오기 (서울이면 서울 API, 그 외 TAGO)
+                let stops = try await BusCityRouting.nearbyStops(
+                    around: coordinate,
+                    repository: busRepository,
+                    locationProvider: locationProvider
                 )
 
-                // 4. 각 정류장에 대해 거리 계산
+                // 3. 각 정류장에 대해 거리 계산
                 nearbyStops = stops.map { stop in
                     let distance = calculateDistance(
                         from: coordinate,
@@ -106,7 +99,7 @@ final class BusStopSelectionViewModel: ObservableObject {
 
             } catch {
                 print("Error fetching nearby stops: \(error)")
-                errorMessage = "근처 정류장을 불러오는데 실패했습니다."
+                errorMessage = error.busLoadMessage
                 nearbyStops = []
             }
         }

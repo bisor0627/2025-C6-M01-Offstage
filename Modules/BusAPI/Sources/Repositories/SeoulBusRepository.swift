@@ -1,20 +1,30 @@
 import Foundation
 import Logging
-import Moya
 
 public final class SeoulBusRepository: BusRepository {
-    private let provider: MoyaProvider<SeoulBusAPITarget>
+    private let transport: RelayTransport
     private let decoder: JSONDecoder
     private let logger = Logger(label: "BusAPI.SeoulBusRepository")
 
-    public init(provider: MoyaProvider<SeoulBusAPITarget>? = nil, decoder: JSONDecoder = JSONDecoder()) {
-        if let provider {
-            self.provider = provider
-        } else {
-            // NetworkLoggerPlugin을 추가하여 API 요청 및 응답을 로깅합니다.
-            self.provider = MoyaProvider<SeoulBusAPITarget>(plugins: [NetworkLoggerPlugin()])
-        }
+    public init(transport: RelayTransport = URLSessionTransport(), decoder: JSONDecoder = JSONDecoder()) {
+        self.transport = transport
         self.decoder = decoder
+    }
+
+    /// Sends a request through the relay; relay refusals arrive as `BusAPIError`.
+    private func request(_ target: SeoulBusAPITarget) async throws -> RelayResponse {
+        logger.info("➡️ Request: \(target.path)")
+        let response = try await transport.response(for: target)
+        // Bodies only in debug builds: arrivals are polled every few seconds.
+        #if DEBUG
+            logger
+                .info(
+                    "⬅️ Response: \(target.path) status: \(response.statusCode)\n\(String(decoding: response.data, as: UTF8.self))"
+                )
+        #else
+            logger.info("⬅️ Response: \(target.path) status: \(response.statusCode) (\(response.data.count) bytes)")
+        #endif
+        return response
     }
 
     public func fetchCities(for _: BusAPIService) async throws -> [BusCity] {
@@ -25,7 +35,7 @@ public final class SeoulBusRepository: BusRepository {
     // MARK: - BusRepository Conformance
 
     public func fetchRouteLocations(cityCode _: String, routeId: String, page _: Int?) async throws -> [BusLocation] {
-        let response = try await provider.request(.getBusPosByRtid(busRouteId: routeId))
+        let response = try await request(.getBusPosByRtid(busRouteId: routeId))
         let body = try decoder.decode(SeoulBusLocationResponse.self, from: response.data)
         return body.msgBody.itemList.compactMap { dto in
             guard let lat = Double(dto.posY), let lon = Double(dto.posX) else { return nil }
@@ -42,7 +52,7 @@ public final class SeoulBusRepository: BusRepository {
     }
 
     public func fetchRouteStations(cityCode _: String, routeId: String) async throws -> [BusRouteStation] {
-        let response = try await provider.request(.getStaionByRoute(busRouteId: routeId))
+        let response = try await request(.getStaionByRoute(busRouteId: routeId))
         let body = try decoder.decode(SeoulRouteStationResponse.self, from: response.data)
 
         return body.msgBody.itemList.compactMap { dto in
@@ -67,19 +77,19 @@ public final class SeoulBusRepository: BusRepository {
             return []
         }
 
-        let response = try await provider.request(.getStationByName(name: searchTerm))
+        let response = try await request(.getStationByName(name: searchTerm))
         let body = try decoder.decode(SeoulKeywordStopResponse.self, from: response.data)
         return body.msgBody.itemList.compactMap { adaptToBusStop(from: $0) }
     }
 
     public func fetchStopsNearby(latitude: Double, longitude: Double, cityCode _: String?) async throws -> [BusStop] {
-        let response = try await provider.request(.getStationByPos(tmX: longitude, tmY: latitude))
+        let response = try await request(.getStationByPos(tmX: longitude, tmY: latitude))
         let body = try decoder.decode(SeoulGpsStopResponse.self, from: response.data)
         return body.msgBody.itemList.compactMap { adaptToBusStop(from: $0) }
     }
 
     public func fetchRoutesPassingThroughStop(cityCode _: String, nodeId: String) async throws -> [BusRoute] {
-        let response = try await provider.request(.getRouteByStation(arsId: nodeId))
+        let response = try await request(.getRouteByStation(arsId: nodeId))
         let body = try decoder.decode(SeoulStationRouteResponse.self, from: response.data)
 
         return body.msgBody.itemList.map { dto in
@@ -91,7 +101,7 @@ public final class SeoulBusRepository: BusRepository {
     }
 
     public func fetchRouteInfo(cityCode _: String, routeId: String) async throws -> BusRoute? {
-        let response = try await provider.request(.getRouteInfo(routeId: routeId))
+        let response = try await request(.getRouteInfo(routeId: routeId))
         let body = try decoder.decode(SeoulRouteInfoResponse.self, from: response.data)
         return body.msgBody.itemList.first.map { dto in
             BusRoute(
@@ -102,7 +112,7 @@ public final class SeoulBusRepository: BusRepository {
     }
 
     public func searchRoutes(cityCode _: String, routeNumber: String) async throws -> [BusRoute] {
-        let response = try await provider.request(.getRouteInfo(routeId: routeNumber))
+        let response = try await request(.searchRoutes(routeNumber: routeNumber))
         let body = try decoder.decode(SeoulRouteInfoResponse.self, from: response.data)
         return body.msgBody.itemList.map { dto in
             BusRoute(
@@ -113,13 +123,12 @@ public final class SeoulBusRepository: BusRepository {
     }
 
     public func fetchStopArrivals(cityCode _: String, nodeId: String) async throws -> [BusArrival] {
-        let response = try await provider.request(.getStationArrivals(arsId: nodeId))
+        let response = try await request(.getStationArrivals(arsId: nodeId))
         let body = try decoder.decode(SeoulArrivalResponse.self, from: response.data)
 
-        let arrivals = body.msgBody.itemList.flatMap { dto in
+        return body.msgBody.itemList.flatMap { dto in
             adaptToBusArrival(from: dto)
         }
-        return arrivals
     }
 
     public func fetchRouteArrivals(cityCode: String, nodeId: String, routeId: String) async throws -> [BusArrival] {

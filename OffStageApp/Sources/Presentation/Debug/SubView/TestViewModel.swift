@@ -3,6 +3,7 @@ import Combine
 import CoreLocation
 import Foundation
 import Logging
+import Observation
 
 struct DTOSection: Identifiable {
     struct Item: Identifiable {
@@ -17,20 +18,21 @@ struct DTOSection: Identifiable {
 }
 
 @MainActor
-final class TestViewModel: ObservableObject {
-    @Published var resultText: String = "API 응답이 이 영역에 표시됩니다."
-    @Published var isLoading = false
-    @Published var displaySections: [DTOSection]?
-    @Published var rawResponseText: String?
+@Observable
+final class TestViewModel {
+    var resultText: String = "API 응답이 이 영역에 표시됩니다."
+    var isLoading = false
+    var displaySections: [DTOSection]?
+    var rawResponseText: String?
 
     // Properties for text fields
-    @Published var cityCode: String = "1000"
-    @Published var nodeId: String = "100000001"
-    @Published var routeId: String = "100100006"
-    @Published var stopName: String = "서울역"
-    @Published var routeNo: String = "100"
-    @Published var gpsLati: String = "37.555946"
-    @Published var gpsLong: String = "126.972317"
+    var cityCode: String = "1000"
+    var nodeId: String = "100000001"
+    var routeId: String = "100100006"
+    var stopName: String = "서울역"
+    var routeNo: String = "100"
+    var gpsLati: String = "37.555946"
+    var gpsLong: String = "126.972317"
 
     private let locationProvider: LocationProviding
     private let busRepository: BusRepository
@@ -288,12 +290,10 @@ final class TestViewModel: ObservableObject {
                 } else {
                     resultText += "\n" + routeDescription
                 }
+            } else if resultText.contains("API 응답이 이 영역에 표시됩니다.") || resultText.contains("예정 정보가 없습니다.") {
+                resultText = "서울 정류소 노선 정보를 찾을 수 없습니다."
             } else {
-                if resultText.contains("API 응답이 이 영역에 표시됩니다.") || resultText.contains("예정 정보가 없습니다.") {
-                    resultText = "서울 정류소 노선 정보를 찾을 수 없습니다."
-                } else {
-                    resultText += "\n" + resultText
-                }
+                resultText += "\n" + resultText
             }
         }
     }
@@ -390,8 +390,7 @@ final class TestViewModel: ObservableObject {
             throw BusAPIError.unknown("Failed to fetch placemark for city code detection.")
         }
         // CityCodeConverter is in BusAPI module, but it should be fine as it has no external dependencies
-        let detectedCityCode = CityCodeConverter.findCode(from: placemark) ?? "31020" // Default to Seongnam
-        return detectedCityCode
+        return CityCodeConverter.isSeoul(placemark) ? CityCodeConverter.seoul : "31020" // Debug: Seongnam outside Seoul
     }
 
     private func describeStops(_ stops: [BusStop]) -> String {

@@ -1,9 +1,11 @@
 import AVFoundation
 import BusAPI
 import Foundation
+import Observation
 
 @MainActor
-class SheetViewModel: ObservableObject {
+@Observable
+class SheetViewModel {
     private let synthesizer = AVSpeechSynthesizer()
     private let sttManager = STTManager()
     private var audioPlayer: AVAudioPlayer?
@@ -24,7 +26,7 @@ class SheetViewModel: ObservableObject {
 
     private func startSpeechRecognition() async -> String? {
         let audioSession = AVAudioSession.sharedInstance()
-        try? audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+        try? audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try? audioSession.setActive(true)
 
         playSound(named: "onsound")

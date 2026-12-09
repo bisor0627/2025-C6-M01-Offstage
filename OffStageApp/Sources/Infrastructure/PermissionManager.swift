@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import CoreLocation
+import Observation
 import Speech
 import UIKit
 import UserNotifications
@@ -29,16 +30,19 @@ enum PermissionType: String, CaseIterable {
 
 // MARK: - Permission Manager
 
-// 각종 시스템 권한(알림, 위치, 카메라, 마이크, 음성인식)을 한 번에 요청하는 클래스
-final class PermissionManager: NSObject, ObservableObject {
-    // CLLocationManager 인스턴스 (위치 권한 요청용)
+/// 각종 시스템 권한(알림, 위치, 카메라, 마이크, 음성인식)을 한 번에 요청하는 클래스
+/// Thread safety is handled by hand (UI state is only changed on main), and its
+/// framework callbacks arrive on their own threads, so it is not actor-bound.
+@Observable
+final class PermissionManager: NSObject, @unchecked Sendable {
+    /// CLLocationManager 인스턴스 (위치 권한 요청용)
     private var locationManager: CLLocationManager?
-    // 위치 권한 요청 시 async/await 비동기 처리를 위한 continuation 저장소
+    /// 위치 권한 요청 시 async/await 비동기 처리를 위한 continuation 저장소
     private var locationContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
-    // 거부된 권한 목록
-    @Published var deniedPermissions: [PermissionType] = []
-    // Sheet 표시 여부
-    @Published var showPermissionDeniedSheet: Bool = false
+    /// 거부된 권한 목록
+    var deniedPermissions: [PermissionType] = []
+    /// Sheet 표시 여부
+    var showPermissionDeniedSheet: Bool = false
 
     // MARK: - 모든 권한 한꺼번에 요청
 
@@ -80,11 +84,12 @@ final class PermissionManager: NSObject, ObservableObject {
     // MARK: - 모든 권한 승인 여부 확인 (재요청 없이 현재 상태만 체크)
 
     @MainActor
+    @discardableResult
     func checkAllPermissionsGranted() async -> Bool {
         deniedPermissions.removeAll()
 
         // 1. 위치
-        let locationStatus = CLLocationManager.authorizationStatus()
+        let locationStatus = Self.locationStatus
         if locationStatus == .denied || locationStatus == .restricted || locationStatus == .notDetermined {
             deniedPermissions.append(.location)
         }
@@ -96,8 +101,7 @@ final class PermissionManager: NSObject, ObservableObject {
         }
 
         // 3. 마이크
-        let microphoneStatus = AVAudioSession.sharedInstance().recordPermission
-        if microphoneStatus != .granted {
+        if AVAudioApplication.shared.recordPermission != .granted {
             deniedPermissions.append(.microphone)
         }
 
@@ -117,6 +121,11 @@ final class PermissionManager: NSObject, ObservableObject {
         }
     }
 
+    /// Current location authorization (the class method was deprecated in iOS 14).
+    static var locationStatus: CLAuthorizationStatus {
+        CLLocationManager().authorizationStatus
+    }
+
     func grantedPermissions() -> [PermissionType] {
         let allPermissions: [PermissionType] = [.location, .camera, .microphone, .speech]
         return allPermissions.filter { !deniedPermissions.contains($0) }
@@ -125,12 +134,12 @@ final class PermissionManager: NSObject, ObservableObject {
     func isGranted(_ permission: PermissionType) -> Bool {
         switch permission {
         case .location:
-            let status = CLLocationManager.authorizationStatus()
+            let status = Self.locationStatus
             return status == .authorizedWhenInUse || status == .authorizedAlways
         case .camera:
             return AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         case .microphone:
-            return AVAudioSession.sharedInstance().recordPermission == .granted
+            return AVAudioApplication.shared.recordPermission == .granted
         case .speech:
             return SFSpeechRecognizer.authorizationStatus() == .authorized
         }
@@ -184,11 +193,7 @@ final class PermissionManager: NSObject, ObservableObject {
     // MARK: - 마이크 권한 요청
 
     private func requestMicrophone() async -> Bool {
-        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                cont.resume(returning: granted)
-            }
-        }
+        await AVAudioApplication.requestRecordPermission()
     }
 
     // MARK: - 음성 인식 권한 요청

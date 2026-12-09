@@ -1,20 +1,31 @@
 import BusAPI
 import Combine
 import Foundation
+import Observation
 
-class BusVisionArrivalAlertManager: ObservableObject {
+@MainActor
+@Observable
+class BusVisionArrivalAlertManager {
     // MARK: - Properties
 
     /// 도착예정시간 (초)
-    @Published var arrivalTime: Int = 0
+    var arrivalTime: Int = 0
     /// 남은 정류장 개수
-    @Published var remainingStops: Int = 0
-    @Published var currentState: BusNotificationState = .waitingForArrival
+    var remainingStops: Int = 0
+    var currentState: BusNotificationState = .waitingForArrival
 
-    // 알림 표시 상태 (View에서 이걸로 알림뷰 띄움)
-    @Published var showSoonArrivalAlert: Bool = false
+    /// 알림 표시 상태 (View에서 이걸로 알림뷰 띄움). Combine 구독은 soonArrivalAlertPublisher로 합니다.
+    var showSoonArrivalAlert: Bool = false {
+        didSet { soonArrivalAlertSubject.send(showSoonArrivalAlert) }
+    }
 
-    private var timer: Timer?
+    @ObservationIgnored private let soonArrivalAlertSubject = CurrentValueSubject<Bool, Never>(false)
+    var soonArrivalAlertPublisher: AnyPublisher<Bool, Never> {
+        soonArrivalAlertSubject.eraseToAnyPublisher()
+    }
+
+    /// Invalidated from deinit, so it lives outside main-actor observation.
+    @ObservationIgnored private nonisolated(unsafe) var timer: Timer?
     private let busStop: BusStop
     private let busRoute: BusRoute
     private let busArrivalOperations: BusArrivalOperations
@@ -32,30 +43,33 @@ class BusVisionArrivalAlertManager: ObservableObject {
     }
 
     deinit {
-        stopTracking() // 메모리 해제 시 타이머 정리
+        timer?.invalidate() // 메모리 해제 시 타이머 정리
     }
 
     // MARK: - Public Methods
 
     func startTracking() {
         // 5초마다 API 호출
+        // Scheduled on the main run loop, so the block runs on the main actor.
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
 
-            // 5초마다 API 호출
-            if elapsedTime % 5 == 0 {
-                fetchBusArrivalTime()
-            }
+                // 5초마다 API 호출
+                if self.elapsedTime % 5 == 0 {
+                    self.fetchBusArrivalTime()
+                }
 
-            if elapsedTime < Int.max - 1 {
-                elapsedTime += 1
-            } else {
-                elapsedTime = 0
-            }
+                if self.elapsedTime < Int.max - 1 {
+                    self.elapsedTime += 1
+                } else {
+                    self.elapsedTime = 0
+                }
 
-            // 도착시간이 줄어드는 걸 보여주기
-            if arrivalTime > 0 {
-                arrivalTime -= 1
+                // 도착시간이 줄어드는 걸 보여주기
+                if self.arrivalTime > 0 {
+                    self.arrivalTime -= 1
+                }
             }
         }
         // 즉시 한 번 호출

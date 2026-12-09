@@ -5,10 +5,10 @@ struct SheetView: View {
     @AccessibilityFocusState private var isListeningFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var step: Int = 0
-    @StateObject private var viewModel: SheetViewModel
+    @State private var viewModel: SheetViewModel
 
     init(onTextRecognized: @escaping (String) -> Void) {
-        _viewModel = StateObject(wrappedValue: SheetViewModel(
+        _viewModel = State(initialValue: SheetViewModel(
             onTextRecognized: onTextRecognized
         ))
     }
@@ -62,7 +62,6 @@ struct SheetView: View {
 
     // MARK: - Listening Content
 
-    @ViewBuilder
     private func listeningContent() -> some View {
         VStack {
             Text(L10n.Home.Stt.listening)

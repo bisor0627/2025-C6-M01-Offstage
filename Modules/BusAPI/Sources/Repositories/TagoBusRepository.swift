@@ -1,28 +1,18 @@
 import Foundation
 import Logging
-import Moya
+import Synchronization
 
 public final class TagoBusRepository: BusRepository {
-    private let provider: MoyaProvider<BusAPITarget>
+    private let transport: RelayTransport
     private let decoder: JSONDecoder
-    private let keyProvider: (BusAPIService) throws -> String
     private let logger = Logger(label: "BusAPI.TagoBusRepository")
 
     public init(
-        provider: MoyaProvider<BusAPITarget>? = nil,
-        decoder: JSONDecoder = JSONDecoder(),
-        keyProvider: @escaping (BusAPIService) throws -> String = { try BusAPIKey.value(for: $0) }
+        transport: RelayTransport = URLSessionTransport(),
+        decoder: JSONDecoder = JSONDecoder()
     ) {
-        if let provider {
-            self.provider = provider
-        } else {
-            let plugins: [PluginType] = [
-                ServiceKeyPlugin(),
-            ]
-            self.provider = MoyaProvider<BusAPITarget>(plugins: plugins)
-        }
+        self.transport = transport
         self.decoder = decoder
-        self.keyProvider = keyProvider
     }
 
     public func fetchCities(for service: BusAPIService) async throws -> [BusCity] {
@@ -36,8 +26,8 @@ public final class TagoBusRepository: BusRepository {
         )
     }
 
-    // 현재 선택된 도시 코드를 저장하는 프로퍼티
-    private var currentCityCode: Int?
+    /// 현재 선택된 도시 코드를 저장하는 프로퍼티
+    private let currentCityCode = Mutex<Int?>(nil)
 
     public func searchStops(cityCode: String?, nodeName: String?, nodeNumber: String?) async throws -> [BusStop] {
         // 1. 직접 전달된 cityCode가 있으면 사용
@@ -49,7 +39,7 @@ public final class TagoBusRepository: BusRepository {
         }
 
         // 2. GPS로 얻은 currentCityCode가 있으면 사용 (지역 제한 검색)
-        if let currentCityCode {
+        if let currentCityCode = currentCityCode.withLock({ $0 }) {
             logger.info("Using GPS-based city code for local search: \(currentCityCode)")
             return try await items(
                 for: .stopSearch(cityCode: String(currentCityCode), nodeName: nodeName, nodeNumber: nodeNumber),
@@ -68,7 +58,7 @@ public final class TagoBusRepository: BusRepository {
 
         // GPS 검색으로 얻은 첫 번째 정류장의 도시 코드를 저장
         if let firstStop = stops.first, let cityCode = firstStop.cityCode {
-            currentCityCode = cityCode
+            currentCityCode.withLock { $0 = cityCode }
             logger.info("Updated current city code from GPS search: \(cityCode)")
         }
 
@@ -111,28 +101,28 @@ public final class TagoBusRepository: BusRepository {
     }
 
     private func fetch<Item: Decodable>(endpoint: BusAPITarget.Endpoint) async throws -> BusAPIEnvelope<Item> {
-        let target = try BusAPITarget.make(endpoint, keyProvider: keyProvider)
+        let target = BusAPITarget(endpoint)
 
-        let response: Response
-        do {
-            logger.info("➡️ Request: \(target.path) params: \(endpoint.parameters)")
-            response = try await provider.request(target)
-        } catch let error as MoyaError {
-            throw BusAPIError.network(error)
-        }
+        logger.info("➡️ Request: \(target.path) params: \(endpoint.parameters.compactMapValues { $0 })")
+        let response = try await transport.response(for: target)
 
         guard !response.data.isEmpty else {
             throw BusAPIError.emptyBody
         }
 
-        if let body = String(data: response.data, encoding: .utf8) {
-            logger.info("⬅️ Response: \(target.path) status: \(response.statusCode)\n\(body)")
-        } else {
-            logger
-                .info(
-                    "⬅️ Response: \(target.path) status: \(response.statusCode) (non-UTF8 body, \(response.data.count) bytes)"
-                )
-        }
+        // Bodies only in debug builds: arrivals are polled every few seconds.
+        #if DEBUG
+            if let body = String(data: response.data, encoding: .utf8) {
+                logger.info("⬅️ Response: \(target.path) status: \(response.statusCode)\n\(body)")
+            } else {
+                logger
+                    .info(
+                        "⬅️ Response: \(target.path) status: \(response.statusCode) (non-UTF8 body, \(response.data.count) bytes)"
+                    )
+            }
+        #else
+            logger.info("⬅️ Response: \(target.path) status: \(response.statusCode) (\(response.data.count) bytes)")
+        #endif
 
         let envelope: BusAPIEnvelope<Item>
         do {

@@ -1,17 +1,19 @@
 import Combine
 import CoreLocation
 import Foundation
+import Observation
 
 /// 백그라운드에서 위치를 추적하여 최신 위치를 UserDefaults에 저장하는 매니저
 @MainActor
-final class BackgroundLocationManager: NSObject, ObservableObject {
+@Observable
+final class BackgroundLocationManager: NSObject {
     private let locationManager = LocationManager.shared
     private var cancellables = Set<AnyCancellable>()
 
     private let lastLocationKey = "lastKnownLocation"
     private let lastLocationTimestampKey = "lastKnownLocationTimestamp"
 
-    @Published var isTracking = false
+    var isTracking = false
 
     override init() {
         super.init()
@@ -37,8 +39,7 @@ final class BackgroundLocationManager: NSObject, ObservableObject {
         guard !isTracking else { return }
 
         // Always 권한이 있는지 확인
-        let status = CLLocationManager.authorizationStatus()
-        guard status == .authorizedAlways else {
+        guard PermissionManager.locationStatus == .authorizedAlways else {
             print("⚠️ Background location requires 'Always' authorization")
             return
         }

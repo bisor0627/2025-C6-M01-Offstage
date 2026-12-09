@@ -2,27 +2,31 @@ import Accelerate
 import AVFoundation // 마이크 캡처를 위한 오디오 세션/엔진
 import Combine // @Published와 ObservableObject를 통해 상태 변경을 UI에 전달하기 위해 필요
 import Foundation
+import Observation
 import Speech // SFSpeechRecognizer 등 음성 인식 API
 
-final class STTManager: NSObject, ObservableObject {
+/// Thread safety is handled by hand (UI state is only changed on main), and its
+/// framework callbacks arrive on their own threads, so it is not actor-bound.
+@Observable
+final class STTManager: NSObject, @unchecked Sendable {
     // MARK: - 외부(UI)에서 관찰할 상태 값
 
-    @Published var transcript: String = "" // 실시간 인식 결과 텍스트
-    @Published var isListening: Bool = false // 현재 듣는 중 여부 (버튼 토글에 사용)
+    var transcript: String = "" // 실시간 인식 결과 텍스트
+    var isListening: Bool = false // 현재 듣는 중 여부 (버튼 토글에 사용)
 
     // MARK: - 내부 구성 요소
 
     // 인식기: 언어를 한국어("ko-KR")로 지정.
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
-    // 마이크 입력을 다루는 오디오 엔진. installTap으로 버퍼를 받아온다.
+    /// 마이크 입력을 다루는 오디오 엔진. installTap으로 버퍼를 받아온다.
     private let audioEngine = AVAudioEngine()
-    // 인식기에게 "지금부터 오디오 스트림 들어간다"라고 전달하는 요청 객체(스트리밍)
+    /// 인식기에게 "지금부터 오디오 스트림 들어간다"라고 전달하는 요청 객체(스트리밍)
     private var request: SFSpeechAudioBufferRecognitionRequest?
     // 실제 인식 작업(콜백으로 부분/최종 결과, 오류를 받는다)
     private var recognitionTask: SFSpeechRecognitionTask?
     private var finalResultContinuation: CheckedContinuation<String?, Never>?
 
-    // 발화 상태 추적용
+    /// 발화 상태 추적용
     private enum ListeningState {
         case waitingForSpeech
         case trackingSpeech(peak: Float)
@@ -61,7 +65,8 @@ final class STTManager: NSObject, ObservableObject {
 
     // MARK: 음성이 끝난 것을 인식
 
-    func listenUntilFinalResult() async -> String? {
+    /// Runs on the caller's actor (nonisolated(nonsending)), so the main-actor sheet can await it.
+    nonisolated(nonsending) func listenUntilFinalResult() async -> String? {
         await withCheckedContinuation { continuation in
             finalResultContinuation = continuation
             startListening()
@@ -95,8 +100,9 @@ final class STTManager: NSObject, ObservableObject {
             if let result {
                 // bestTranscription: 현재까지 인식된 최적의 문장
                 // UI 업데이트는 메인 스레드에서
+                let text = result.bestTranscription.formattedString
                 DispatchQueue.main.async {
-                    self.transcript = result.bestTranscription.formattedString
+                    self.transcript = text
                     print("[STT] transcript:", self.transcript)
                 }
 
@@ -198,9 +204,11 @@ final class STTManager: NSObject, ObservableObject {
         finalResultContinuation = nil
     }
 
-    // 1초 무음 대기 로직
+    /// 1초 무음 대기 로직
     private func scheduleSilenceTimeout() {
-        if silenceTimerTask != nil { return }
+        if silenceTimerTask != nil {
+            return
+        }
         print("[STT] silence candidate, start 1s timer")
         silenceTimerTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -220,7 +228,7 @@ final class STTManager: NSObject, ObservableObject {
         silenceTimerTask = nil
     }
 
-    // RMS 계산
+    /// RMS 계산
     private func rmsLevel(for buffer: AVAudioPCMBuffer) -> Float {
         guard let channelData = buffer.floatChannelData?.pointee else { return -100 }
         let frameLength = vDSP_Length(buffer.frameLength)
