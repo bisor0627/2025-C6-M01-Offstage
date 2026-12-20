@@ -22,6 +22,16 @@ public struct BusAPITarget: RelayRequest {
 }
 
 public extension BusAPITarget {
+    /// TAGO returns 10 rows unless numOfRows is sent, which cut busy stops short
+    /// (구미역 has 111 routes). Each size is above the largest list seen.
+    enum PageSize {
+        static let routeLocations = 100
+        static let search = 100
+        static let stopRoutes = 300
+        static let routeStations = 500
+        static let stopArrivals = 100
+    }
+
     enum Endpoint: Sendable {
         case cityCodes(service: BusAPIService)
         case routeLocations(cityCode: String, routeId: String, page: Int? = nil, rows: Int? = nil)
@@ -87,19 +97,19 @@ public extension BusAPITarget {
             switch self {
             case .cityCodes:
                 [:]
-            case let .routeLocations(cityCode, routeId, page, _):
+            case let .routeLocations(cityCode, routeId, page, rows):
                 [
                     "cityCode": cityCode,
                     "routeId": routeId,
                     "pageNo": page,
-                    // "numOfRows": rows ?? 50,
+                    "numOfRows": rows ?? PageSize.routeLocations,
                 ]
             case let .stopSearch(cityCode, nodeName, nodeNumber):
                 [
                     "cityCode": cityCode,
                     "nodeNm": nodeName,
                     "nodeNo": nodeNumber,
-                    // "numOfRows": 30,
+                    "numOfRows": PageSize.search,
                 ]
             case let .stopsNearby(latitude, longitude):
                 [
@@ -110,7 +120,7 @@ public extension BusAPITarget {
                 [
                     "cityCode": cityCode,
                     "nodeid": nodeId,
-                    // "numOfRows": 50,
+                    "numOfRows": PageSize.stopRoutes,
                 ]
             case let .routeInfo(cityCode, routeId):
                 [
@@ -121,19 +131,19 @@ public extension BusAPITarget {
                 [
                     "cityCode": cityCode,
                     "routeNo": routeNumber,
-                    // "numOfRows": 30,
+                    "numOfRows": PageSize.search,
                 ]
             case let .routeStations(cityCode, routeId):
                 [
                     "cityCode": cityCode,
                     "routeId": routeId,
-                    // "numOfRows": 100,
+                    "numOfRows": PageSize.routeStations,
                 ]
             case let .stopArrivals(cityCode, nodeId):
                 [
                     "cityCode": cityCode,
                     "nodeId": nodeId,
-                    // "numOfRows": 50,
+                    "numOfRows": PageSize.stopArrivals,
                 ]
             case let .routeArrivals(cityCode, nodeId, routeId):
                 [

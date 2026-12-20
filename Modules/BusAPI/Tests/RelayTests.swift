@@ -22,7 +22,7 @@ struct RelayTests {
     func tagoTargetsGoThroughRelayWithoutKey() {
         let target = BusAPITarget(.stopArrivals(cityCode: "31020", nodeId: "GGB206000681"))
         let expected = "https://busonda-relay.foodfit-relay.workers.dev/v1/tago/ArvlInfoInqireService/"
-            + "getSttnAcctoArvlPrearngeInfoList?_type=json&cityCode=31020&nodeId=GGB206000681"
+            + "getSttnAcctoArvlPrearngeInfoList?_type=json&cityCode=31020&nodeId=GGB206000681&numOfRows=100"
         #expect(target.url.absoluteString == expected)
         #expect(query(target)["serviceKey"] == nil)
     }
@@ -48,6 +48,24 @@ struct RelayTests {
         #expect(byNumber.path == "/busRouteInfo/getBusRouteList")
         #expect(query(byNumber)["strSrch"] == "402")
         #expect(query(byNumber)["busRouteId"] == nil)
+    }
+
+    /// Without numOfRows TAGO answers with 10 rows, so a stop with 30 routes showed 10.
+    @Test
+    func tagoListRequestsAskForMoreThanTheDefaultTenRows() {
+        let lists: [BusAPITarget.Endpoint] = [
+            .routeLocations(cityCode: "37050", routeId: "R"),
+            .stopSearch(cityCode: "37050", nodeName: "구미역", nodeNumber: nil),
+            .stopRoutes(cityCode: "37050", nodeId: "N"),
+            .routeSearch(cityCode: "37050", routeNumber: "10"),
+            .routeStations(cityCode: "37050", routeId: "R"),
+            .stopArrivals(cityCode: "37050", nodeId: "N"),
+        ]
+        for endpoint in lists {
+            let rows = Int(query(BusAPITarget(endpoint))["numOfRows"] ?? "") ?? 0
+            #expect(rows >= 100, "\(endpoint)")
+        }
+        #expect(query(BusAPITarget(.stopRoutes(cityCode: "37050", nodeId: "N")))["numOfRows"] == "300")
     }
 
     @Test
