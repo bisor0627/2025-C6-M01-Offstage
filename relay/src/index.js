@@ -2,6 +2,9 @@
 //
 //   GET /v1/tago/<Service>/<operation>?...   국토교통부 TAGO (apis.data.go.kr/1613000)
 //   GET /v1/seoul/<group>/<operation>?...    서울 버스 (ws.bus.go.kr/api/rest, http only)
+//   GET /v1/gbis/<service>/v2/<operation>?.. 경기도 버스 GBIS (apis.data.go.kr/6410000). TAGO lacks many
+//                                            Gyeonggi routes (광역·시외). Each GBIS service needs its own
+//                                            활용신청 on data.go.kr before the account key works for it.
 //
 // Only the operations the app calls are allowed (ROUTES). The relay adds the
 // data.go.kr key (one key per account covers both providers) and forces JSON,
@@ -54,8 +57,16 @@ export const ROUTES = {
   },
 };
 
+// GBIS stationId is the digits of TAGO's Gyeonggi nodeid ("GGB206000681" -> 206000681).
+// Only what the app uses to add the routes TAGO is missing at a stop.
+ROUTES.gbis = {
+  'busarrivalservice/v2/getBusArrivalListv2': { service: 'gbis-arrival', ttl: 10 * SEC, params: ['stationId'] },
+  'busstationservice/v2/getBusStationViaRouteListv2': { service: 'gbis-station', ttl: DAY, params: ['stationId'] },
+};
+
 const UPSTREAM = {
   tago: { base: 'https://apis.data.go.kr/1613000/', format: ['_type', 'json'] },
+  gbis: { base: 'https://apis.data.go.kr/6410000/', format: ['format', 'json'] },
   seoul: { base: 'http://ws.bus.go.kr/api/rest/', format: ['resultType', 'json'] },
 };
 
@@ -77,7 +88,7 @@ export default {
     const query = cleanQuery(url.searchParams, route);
     const cacheKey = `${url.origin}/v1/${route.provider}/${route.path}?${query}`;
     return cached(cacheKey, ctx, route.ttl, async () => {
-      const cap = route.provider === 'tago' ? env.TAGO_DAILY_CAP : env.SEOUL_DAILY_CAP;
+      const cap = { tago: env.TAGO_DAILY_CAP, seoul: env.SEOUL_DAILY_CAP, gbis: env.GBIS_DAILY_CAP }[route.provider];
       const spent = await spend(env, route.service, cap, await ipHash(ip), env.IP_DAILY_CAP);
       if (spent === 'ip') return { body: JSON.stringify({ error: 'rate' }), status: 429, cache: false };
       if (spent === 'service') return capped();
@@ -92,7 +103,7 @@ export default {
 
 /// "/v1/tago/ArvlInfoInqireService/getCtyCodeList" → route entry, or null.
 export function matchRoute(pathname) {
-  const m = pathname.match(/^\/v1\/(tago|seoul)\/([A-Za-z]+\/[A-Za-z]+)$/);
+  const m = pathname.match(/^\/v1\/(tago|seoul)\/([A-Za-z]+\/[A-Za-z]+)$/) ?? pathname.match(/^\/v1\/(gbis)\/([a-z]+\/v2\/[A-Za-z0-9]+)$/);
   if (!m) return null;
   const entry = ROUTES[m[1]][m[2]];
   return entry ? { provider: m[1], path: m[2], ...entry } : null;
@@ -120,6 +131,11 @@ export function isAnswer(provider, body) {
     // 00 OK, 03 NODATA. Key/quota errors come as OpenAPI_ServiceResponse instead.
     const code = data?.response?.header?.resultCode;
     return code === '00' || code === '03';
+  }
+  if (provider === 'gbis') {
+    // msgHeader.resultCode 0 OK, 4 결과없음; anything else (or a non-GBIS body) is an error.
+    const code = String(data?.response?.msgHeader?.resultCode ?? '');
+    return code === '0' || code === '4';
   }
   // 0 OK, 4 결과없음. 401 JSON or other headerCd (7 인증, 8 요청제한) are errors.
   const code = String(data?.msgHeader?.headerCd ?? '');

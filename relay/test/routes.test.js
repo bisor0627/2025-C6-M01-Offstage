@@ -60,3 +60,29 @@ test('seoul answers vs errors', () => {
   assert.ok(!isAnswer('seoul', '{"msgHeader":{"headerCd":"7"}}'));
   assert.ok(!isAnswer('seoul', '{"error":"Unauthorized","status":401}'));
 });
+
+test('gbis routes: only arrival and via-route lookups, with their own caps', () => {
+  assert.equal(Object.keys(ROUTES.gbis).length, 2);
+  const arrival = matchRoute('/v1/gbis/busarrivalservice/v2/getBusArrivalListv2');
+  assert.equal(arrival.service, 'gbis-arrival');
+  assert.equal(arrival.ttl, 10);
+  assert.equal(matchRoute('/v1/gbis/busstationservice/v2/getBusStationViaRouteListv2').service, 'gbis-station');
+  assert.equal(matchRoute('/v1/gbis/busstationservice/v2/getBusStationAroundListv2'), null);
+  assert.equal(matchRoute('/v1/gbis/busarrivalservice/getBusArrivalList'), null);
+  assert.equal(matchRoute('/v1/gbis/../../etc'), null);
+  assert.equal(matchRoute('/v1/gbis/busarrivalservice/v2/../x'), null);
+});
+
+test('gbis queries keep only stationId and force json', () => {
+  const route = matchRoute('/v1/gbis/busarrivalservice/v2/getBusArrivalListv2');
+  const q = cleanQuery(new URLSearchParams('stationId=206000681&serviceKey=x&format=xml&junk=1'), route);
+  assert.equal(q, 'format=json&stationId=206000681');
+});
+
+test('gbis answers vs errors', () => {
+  assert.ok(isAnswer('gbis', '{"response":{"msgHeader":{"resultCode":0}}}'));
+  assert.ok(isAnswer('gbis', '{"response":{"msgHeader":{"resultCode":"4"}}}'));
+  assert.ok(!isAnswer('gbis', '{"response":{"msgHeader":{"resultCode":30}}}'));
+  assert.ok(!isAnswer('gbis', '{"error":"Unauthorized"}'));
+  assert.ok(!isAnswer('gbis', '<OpenAPI_ServiceResponse/>'));
+});

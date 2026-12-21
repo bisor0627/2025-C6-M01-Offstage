@@ -8,6 +8,11 @@ carry no API keys and repeated lookups share one cached answer.
 | `GET /v1/tago/<Service>/<operation>` | 국토교통부 TAGO `apis.data.go.kr/1613000` (13 operations) | arrivals/locations 10 s, stops/routes 1 day, city codes 7 days; nearby-stop lookups (user coordinates) never cached |
 | `GET /v1/seoul/<group>/<operation>` | 서울 버스 `ws.bus.go.kr/api/rest`, over http (9 operations) | arrivals/positions 10 s, stations/routes 1 day; getStationByPos never cached |
 
+| `GET /v1/gbis/<service>/v2/<operation>` | 경기도 GBIS `apis.data.go.kr/6410000` (2 operations: arrivals, routes through a stop) | arrivals 10 s, routes 1 day |
+
+GBIS fills in Gyeonggi routes TAGO lacks (광역·시외버스). Each GBIS service (버스도착정보, 정류소정보)
+needs its own 활용신청 on data.go.kr, and the account key only works for the ones approved.
+
 Only the operations in `ROUTES` (`src/index.js`) pass; anything else is 404.
 Each route also lists its query parameters; others are dropped, so junk
 parameters can't turn every request into a cache miss.
