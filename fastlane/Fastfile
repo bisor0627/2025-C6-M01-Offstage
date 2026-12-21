@@ -33,7 +33,7 @@ platform :ios do
     key = api_key
     plist = File.expand_path('../Derived/InfoPlists/버스온다-Info.plist', __dir__)
     build_number = get_info_plist_value(path: plist, key: 'CFBundleVersion') if File.exist?(plist)
-    version = '1.0.4'
+    version = '1.0.5'
     latest = latest_testflight_build_number(api_key: key, version: version, initial_build_number: 0)
     UI.user_error!("CFBundleVersion #{build_number} must be above #{latest}; bump it in Project.swift") if build_number && build_number.to_i <= latest
     build_app(
@@ -54,12 +54,12 @@ platform :ios do
     )
   end
 
-  desc 'Upload 1.0.4 "What\'s New" and review notes only (no screenshots, never submits)'
+  desc 'Upload 1.0.5 "What\'s New" and review notes only (no screenshots, never submits)'
   lane :metadata do
     key = api_key
     deliver(
       api_key: key,
-      app_version: '1.0.4',
+      app_version: '1.0.5',
       app_review_information: review_information(versions: ['1.0.4', '1.0.3']),
       skip_binary_upload: true,
       skip_screenshots: true,
