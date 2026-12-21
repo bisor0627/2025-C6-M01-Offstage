@@ -86,6 +86,35 @@ struct GbisSupplementTests {
         #expect(nodeIds == ["GGB206000681"])
     }
 
+    /// Trimmed from a real answer (2026-12-21, station 206000681): ids and route
+    /// numbers are numbers, the bus's own stop names are not the stop's name.
+    @Test
+    func realAnswersDecode() async {
+        let arrivalsJSON = #"""
+        {"response":{"comMsgHeader":"","msgHeader":{"queryTime":"2026-12-21 17:33:50.772","resultCode":0,
+         "resultMessage":"정상적으로 처리되었습니다."},"msgBody":{"busArrivalList":[
+          {"flag":"PASS","locationNo1":5,"locationNo2":14,"plateNo1":"경기70아6958","predictTime1":4,
+           "predictTime2":22,"routeDestId":206000904,"routeId":241223004,"routeName":"602-1A","routeTypeCd":30,
+           "staOrder":20,"stationId":206000681,"stationNm1":"백현마을4단지상가","stationNm2":"한성빌라",
+           "predictTimeSec1":251,"predictTimeSec2":1305,"stateCd1":0,"stateCd2":2}]}}}
+        """#
+        let routesJSON = #"""
+        {"response":{"comMsgHeader":"","msgHeader":{"queryTime":"2026-12-21 17:34:40.633","resultCode":0,
+         "resultMessage":"정상적으로 처리되었습니다."},"msgBody":{"busRouteList":[
+          {"regionName":"성남","routeDestId":206000014,"routeDestName":"운중고등학교","routeId":204000181,
+           "routeName":375,"routeTypeCd":13,"routeTypeName":"일반형시내버스","staOrder":16}]}}}
+        """#
+        let arrivals = await GbisBusSupplement(transport: StubTransport(body: arrivalsJSON))
+            .arrivals(stationId: "206000681", nodeId: "GGB206000681")
+        #expect(arrivals.map(\.routeId) == ["gbis:241223004", "gbis:241223004"])
+        #expect(arrivals.map(\.routeNumber) == ["602-1A", "602-1A"])
+        #expect(arrivals.map(\.estimatedArrivalTime) == [251, 1305])
+        #expect(arrivals.map(\.remainingStopCount) == [5, 14])
+        let routes = await GbisBusSupplement(transport: StubTransport(body: routesJSON)).routes(stationId: "206000681")
+        #expect(routes.map(\.routeId) == ["gbis:204000181"])
+        #expect(routes.map(\.routeNumber) == ["375"])
+    }
+
     @Test
     func aFailingRelayAddsNothing() async {
         let supplement = GbisBusSupplement(transport: StubTransport(status: 502, body: "{}"))
