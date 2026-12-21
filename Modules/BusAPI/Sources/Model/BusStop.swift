@@ -12,6 +12,16 @@ public struct BusStop: Decodable, Hashable, Identifiable, Sendable {
     public let latitude: Double
     public let longitude: Double
 
+    /// The same physical stop registered under other city codes (TAGO lists
+    /// 순천역 under 순천, 여수 and 광양). Routes of a neighbouring city that stop
+    /// here are only found through those entries.
+    public internal(set) var linkedStops: [LinkedStop] = []
+
+    public struct LinkedStop: Hashable, Sendable {
+        public let cityCode: Int?
+        public let nodeId: String
+    }
+
     private enum CodingKeys: String, CodingKey {
         case nodeIdLower = "nodeid"
         case nameLower = "nodenm"

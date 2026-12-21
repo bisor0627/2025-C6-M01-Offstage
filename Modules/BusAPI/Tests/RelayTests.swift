@@ -68,6 +68,13 @@ struct RelayTests {
         #expect(query(BusAPITarget(.stopRoutes(cityCode: "37050", nodeId: "N")))["numOfRows"] == "300")
     }
 
+    /// 순천역 came back three times (순천·여수·광양), so 10 rows held a few stops.
+    @Test
+    func nearbyStopsAskForMoreThanTenRows() {
+        let target = BusAPITarget(.stopsNearby(latitude: 34.94549, longitude: 127.50257))
+        #expect(query(target)["numOfRows"] == "30")
+    }
+
     @Test
     func nilParametersAreLeftOut() {
         let target = BusAPITarget(.stopSearch(cityCode: "31020", nodeName: "판교", nodeNumber: nil))

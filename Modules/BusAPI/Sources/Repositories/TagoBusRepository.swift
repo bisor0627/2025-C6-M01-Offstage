@@ -54,7 +54,8 @@ public final class TagoBusRepository: BusRepository {
     }
 
     public func fetchStopsNearby(latitude: Double, longitude: Double, cityCode _: String?) async throws -> [BusStop] {
-        let stops = try await items(for: .stopsNearby(latitude: latitude, longitude: longitude), type: BusStop.self)
+        let found = try await items(for: .stopsNearby(latitude: latitude, longitude: longitude), type: BusStop.self)
+        let stops = BusStop.mergingLinkedStops(found)
 
         // GPS 검색으로 얻은 첫 번째 정류장의 도시 코드를 저장
         if let firstStop = stops.first, let cityCode = firstStop.cityCode {

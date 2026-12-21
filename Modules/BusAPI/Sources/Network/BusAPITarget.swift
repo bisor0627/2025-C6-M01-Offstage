@@ -30,6 +30,8 @@ public extension BusAPITarget {
         static let stopRoutes = 300
         static let routeStations = 500
         static let stopArrivals = 100
+        /// Nearby stops repeat per city (순천역 comes back three times), so 10 rows hold only a few stops.
+        static let nearby = 30
     }
 
     enum Endpoint: Sendable {
@@ -115,6 +117,7 @@ public extension BusAPITarget {
                 [
                     "gpsLati": latitude,
                     "gpsLong": longitude,
+                    "numOfRows": PageSize.nearby,
                 ]
             case let .stopRoutes(cityCode, nodeId):
                 [

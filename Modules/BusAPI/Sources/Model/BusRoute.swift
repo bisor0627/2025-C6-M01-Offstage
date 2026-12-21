@@ -8,6 +8,11 @@ public struct BusRoute: Decodable, Hashable, Identifiable, Sendable {
     public let routeId: String
     public let routeNumber: String
 
+    /// Set when the route was found through a stop's linked entry in another
+    /// city: that city's code and the stop id to use for this route's arrivals.
+    public internal(set) var sourceCityCode: Int?
+    public internal(set) var sourceNodeId: String?
+
     private enum CodingKeys: String, CodingKey {
         case routeIdLower = "routeid"
         case routeIdUpper = "routeId"

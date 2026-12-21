@@ -92,9 +92,10 @@ final class BusArrivalOperations {
             repository: busRepository,
             locationProvider: locationProvider
         )
+        // A route found through the stop's entry in a neighbouring city is looked up there.
         return try await busRepository.fetchRouteArrivals(
-            cityCode: cityCode,
-            nodeId: busStop.nodeId,
+            cityCode: busRoute.sourceCityCode.map(String.init) ?? cityCode,
+            nodeId: busRoute.sourceNodeId ?? busStop.nodeId,
             routeId: busRoute.routeId
         )
     }
@@ -106,7 +107,7 @@ final class BusArrivalOperations {
             locationProvider: locationProvider
         )
         return try await busRepository.fetchRouteLocations(
-            cityCode: cityCode,
+            cityCode: busRoute.sourceCityCode.map(String.init) ?? cityCode,
             routeId: busRoute.routeId,
             page: nil
         )

@@ -76,14 +76,14 @@ final class BusRouteSearchViewModel {
                 locationProvider: LocationManager.shared
             )
 
-            let routes = try await busRepository.fetchRoutesPassingThroughStop(
-                cityCode: cityCodeString,
-                nodeId: busStop.nodeId
+            let routes = try await busRepository.fetchRoutes(
+                passingThrough: busStop,
+                cityCode: cityCodeString
             )
 
-            let arrivals = try await busRepository.fetchStopArrivals(
-                cityCode: cityCodeString,
-                nodeId: busStop.nodeId
+            let arrivals = try await busRepository.fetchArrivals(
+                at: busStop,
+                cityCode: cityCodeString
             )
 
             allBusRoutes = routes.map { route in
