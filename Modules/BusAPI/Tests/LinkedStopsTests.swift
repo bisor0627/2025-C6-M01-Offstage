@@ -61,7 +61,8 @@ struct LinkedStopsTests {
         ]
         let merged = BusStop.mergingLinkedStops(stops)
         #expect(merged.map(\.nodeId) == stops.map(\.nodeId))
-        #expect(merged.allSatisfy(\.linkedStops.isEmpty))
+        let hasLinks = merged.contains { !$0.linkedStops.isEmpty }
+        #expect(!hasLinks)
     }
 
     // MARK: - Routes and arrivals through linked entries
@@ -92,7 +93,8 @@ struct LinkedStopsTests {
         home.linkedStops = [.init(cityCode: 36020, nodeId: "YEB1")]
 
         let partial = ScriptedRepository(routes: ["36030/SCB1": ["51"]], failing: ["36020/YEB1"])
-        #expect(try await partial.fetchRoutes(passingThrough: home, cityCode: "36030").map(\.routeNumber) == ["51"])
+        let partialRoutes = try await partial.fetchRoutes(passingThrough: home, cityCode: "36030")
+        #expect(partialRoutes.map(\.routeNumber) == ["51"])
 
         let broken = ScriptedRepository(routes: ["36020/YEB1": ["330"]], failing: ["36030/SCB1"])
         await #expect(throws: (any Error).self) {
